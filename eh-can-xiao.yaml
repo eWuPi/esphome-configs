@@ -1,3 +1,6 @@
+# https://wiki.seeedstudio.com/xiao-can-bus-expansion/
+# https://wiki.seeedstudio.com/XIAO_ESP32S3_Getting_Started/
+
 substitutions:
   devicename: eh-can-xiao
   friendly_name: CAN
