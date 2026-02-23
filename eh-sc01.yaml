@@ -1,0 +1,244 @@
+#
+#
+
+substitutions:
+  devicename: eh-sc01
+  friendly_name: "WT32-SC01 Plus Clock"
+  time_timezone: "Europe/Warsaw"
+
+esphome:
+  name: ${devicename}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+  flash_size: 16MB
+
+logger:
+  level: INFO
+
+api:
+  reboot_timeout: 3600s
+
+ota:
+  - platform: esphome
+
+wifi:
+  networks:
+    - ssid: !secret wifi_ssidMe
+      password: !secret wifi_passwordMe
+    - ssid: !secret wifi_ssid3
+      password: !secret wifi_password3
+    - ssid: !secret wifi_ssid
+      password: !secret wifi_password
+  ap:
+    ssid: ${devicename} Fallback
+    password: !secret fallback_password
+
+web_server:
+  port: 80
+  version: 3
+  local: true
+
+# =====================
+# Backlight
+# =====================
+output:
+  - platform: gpio
+    pin: 45
+    id: backlight
+
+light:
+  - platform: binary
+    output: backlight
+    name: "LCD Backlight"
+    restore_mode: ALWAYS_ON
+
+# =====================
+# SPI
+# =====================
+spi:
+  - type: octal
+    id: octal_spi
+    clk_pin: 47
+    data_pins: [9, 46, 3, 8, 18, 17, 16, 15]
+
+# =====================
+# Fonts
+# =====================
+font:
+  - file: "gfonts://Roboto"
+    id: clock_font
+    size: 96
+
+  - file: "gfonts://Roboto"
+    id: date_font
+    size: 48
+
+# =====================
+# Display
+# =====================
+display:
+  - platform: mipi_spi
+    model: wt32-sc01-plus
+    spi_id: octal_spi
+    rotation: 270
+    auto_clear_enabled: false
+    update_interval: never
+
+# =====================
+# LVGL UI
+# =====================
+lvgl:
+  widgets:
+
+    - label:
+        id: lbl_time
+        align: TOP_MID
+        y: 30
+        text: "--:--:--"
+        text_font: clock_font
+
+    - label:
+        id: lbl_date
+        align: TOP_MID
+        y: 140
+        text: "--.--.----"
+        text_font: date_font
+
+    - button:
+        id: btn_menu_1
+        align: BOTTOM_LEFT
+        width: 120
+        height: 60
+        on_click:
+          then:
+            - button.press: menu_1_ha
+        widgets:
+          - label:
+              text: "Menu 1"
+
+    - button:
+        id: btn_menu_2
+        align: BOTTOM_MID
+        x: -120
+        width: 120
+        height: 60
+        on_click:
+          then:
+            - button.press: menu_2_ha
+        widgets:
+          - label:
+              text: "Menu 2"
+
+    - button:
+        id: btn_menu_3
+        align: BOTTOM_MID
+        x: 120
+        width: 120
+        height: 60
+        on_click:
+          then:
+            - button.press: menu_3_ha
+        widgets:
+          - label:
+              text: "Menu 3"
+
+    - button:
+        id: btn_menu_4
+        align: BOTTOM_RIGHT
+        width: 120
+        height: 60
+        on_click:
+          then:
+            - button.press: menu_4_ha
+        widgets:
+          - label:
+              text: "Menu 4"
+
+# =====================
+# Touch
+# =====================
+i2c:
+  sda: 6
+  scl: 5
+  frequency: 400kHz
+
+touchscreen:
+  - platform: ft63x6
+    interrupt_pin: 7
+    transform:
+      swap_xy: true
+      mirror_y: true
+
+# =====================
+# HA Buttons
+# =====================
+button:
+  - platform: template
+    id: menu_1_ha
+    name: "Menu 1 Event"
+
+  - platform: template
+    id: menu_2_ha
+    name: "Menu 2 Event"
+
+  - platform: template
+    id: menu_3_ha
+    name: "Menu 3 Event"
+
+  - platform: template
+    id: menu_4_ha
+    name: "Menu 4 Event"
+
+# =====================
+# Time
+# =====================
+time:
+  - platform: sntp
+    id: sntp_time
+    timezone: ${time_timezone}
+
+# =====================
+# Text Sensors → LVGL
+# =====================
+text_sensor:
+  - platform: template
+    id: ts_time
+    internal: true
+    on_value:
+      then:
+        - lvgl.label.update:
+            id: lbl_time
+            text: !lambda 'return x;'
+
+  - platform: template
+    id: ts_date
+    internal: true
+    on_value:
+      then:
+        - lvgl.label.update:
+            id: lbl_date
+            text: !lambda 'return x;'
+
+# =====================
+# Clock Update Logic
+# =====================
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          auto now = id(sntp_time).now();
+          if (!now.is_valid()) return;
+
+          char t[9];
+          snprintf(t, sizeof(t), "%02d:%02d:%02d",
+                   now.hour, now.minute, now.second);
+          id(ts_time).publish_state(t);
+
+          char d[11];
+          snprintf(d, sizeof(d), "%02d.%02d.%04d",
+                   now.day_of_month, now.month, now.year);
+          id(ts_date).publish_state(d);
