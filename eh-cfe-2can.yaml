@@ -1,0 +1,2386 @@
+# https://github.com/Xinyuan-LilyGO/T-2Can
+# https://lilygo.cc/en-us/products/t-2can?srsltid=AfmBOooY3nIcXKcvrkHY71-iu-lg02mm3iADinOgsBEsHzNsXx7CIZoH 
+
+substitutions:
+  devicename: eh-cfe-2can
+  friendly_name: CFE CAN
+  comment: CFE monitoring bateri MS i INV
+
+esphome:
+  name: ${devicename}
+  friendly_name: ${friendly_name}
+  comment: ${comment}
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO 
+
+# ERROR	Red	Only errors are logged. Errors prevent the ESP from working correctly.
+# WARN	Yellow	Warnings and errors. Warnings are recoverable issues like invalid sensor readings.
+# INFO	Green	Errors, warnings and info messages are logged.
+# DEBUG (default)	Cyan	Everything up to debug. Includes sensor readings and status messages.
+# VERBOSE	Gray	Like debug, but includes additional messages usually deemed to be spam.
+# VERY_VERBOSE	White	All internal messages including data flowing through I²C, SPI and UART buses.
+
+
+api:
+  reboot_timeout: 3600s
+
+ota:
+  - platform: esphome
+
+web_server:
+  port: 80
+  version: 3
+  local: true
+
+wifi:
+  networks:
+  - ssid: !secret wifi_ssidMe
+    password: !secret wifi_passwordMe
+  - ssid: !secret wifi_ssid3
+    password: !secret wifi_password3
+  - ssid: !secret wifi_ssid
+    password: !secret wifi_password
+    
+  ap:
+    ssid: ${devicename} Fallback
+    password: !secret fallback_password
+
+
+captive_portal:
+
+# Czas z Home Assistant
+time:
+  - platform: homeassistant
+    id: ha_time
+    timezone: Europe/Warsaw  # lub twoja strefa czasowa  
+
+globals:
+- id: detected_modules
+  type: int
+  initial_value: '4'
+
+- id: module_adr
+  type: uint[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: cell_voltages
+  type: uint16_t[9][17]
+  initial_value: '{{0}}'
+
+- id: cell_voltage_min
+  type: uint16_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: cell_voltage_max
+  type: uint16_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_voltage
+  type: uint16_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_current
+  type: int32_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_charge_cap
+  type: uint32_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_discharge_cap
+  type: uint32_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_charge_quantity
+  type: uint32_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_discharge_quantity
+  type: uint32_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_soh
+  type: uint16_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_soc_1
+  type: uint16_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_soc_2
+  type: uint16_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_soc_up
+  type: uint16_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_Tmin
+  type: uint[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_Tmax
+  type: uint[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_T1
+  type: uint[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_T2
+  type: uint[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_T3
+  type: uint[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_sw
+  type: uint16_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_hw
+  type: uint16_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_device_id
+  type: uint32_t[9]
+  initial_value: '{0,0,0,0,0,0,0,0,0}'
+
+- id: module_sn
+  type: char[9][21]
+  #initial_value: '{{"-""}}'  # 20 myślników + '\0'
+
+button:
+  - platform: safe_mode
+    name: "ESP restart, tryb bezpieczny"
+
+
+debug:
+  update_interval: 15s
+
+sensor:
+  - platform: debug
+    free:
+      name: "ESP Wolny RAM"
+    block:
+      name: "ESP Największy dostępny blok RAM"
+    loop_time:
+      name: "ESP Czas pętli"
+
+  - platform: internal_temperature
+    name: "ESP temperatura"
+    icon: "mdi:temperature-celsius"
+    id: esp_temp
+    update_interval: 30s
+
+#      MODUŁ 1
+
+  - platform: template
+    name: "Bateria 1 Adres"
+    disabled_by_default: false
+    accuracy_decimals: 0
+    lambda: |-
+      return id(module_adr)[1];
+
+  - platform: template
+    name: "Bateria 1 T1"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    
+    lambda: |-
+      return id(module_T1)[1];
+
+  - platform: template
+    name: "Bateria 1 T2"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_T2)[1];
+
+  - platform: template
+    name: "Bateria 1 T3"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_T3)[1];
+
+  - platform: template
+    name: "Bateria 1 Tmax"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_Tmax)[1];
+
+  - platform: template
+    name: "Bateria 1 Tmin"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_Tmin)[1];
+
+ 
+  - platform: template
+    name: "Bateria 1 V01"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][1] * 0.001f;
+
+  - platform: template
+    name: "Bateria 1 V02"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][2] * 0.001f;
+
+  - platform: template
+    name: "Bateria 1 V03"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][3] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 V04"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][4] * 0.001f;    
+
+  - platform: template
+    name: "Bateria 1 V05"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][5] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 V06"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][6] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 V07"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][7] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 V08"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][8] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 V09"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][9] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 V10"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][10] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 V11"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][11] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 V12"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][12] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 V13"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][13] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 V14"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][14] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 V15"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][15] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 V16"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[1][16] * 0.001f;  
+
+
+  - platform: template
+    name: "Bateria 1 Vmin"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltage_min)[1] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 Vmax"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltage_max)[1] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 Vdif"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltage_max)[1] * 0.001f - id(cell_voltage_min)[1] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 Vbat"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_voltage)[1] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 In"
+    disabled_by_default: false
+    unit_of_measurement: "A"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_current)[1] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 1 pojemność ładowania"
+    disabled_by_default: false
+    unit_of_measurement: "Ah"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_charge_cap)[1] * 0.01f;  
+
+  - platform: template
+    name: "Bateria 1 pojemność rozładowania"
+    disabled_by_default: false
+    unit_of_measurement: "Ah"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_discharge_cap)[1] * 0.01f;  
+
+  - platform: template
+    name: "Bateria 1 energia ładowania"
+    disabled_by_default: false
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_charge_quantity)[1] * 0.0001f;  
+
+  - platform: template
+    name: "Bateria 1 energia rozładowania"
+    disabled_by_default: false
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_discharge_quantity)[1] * 0.0001f;  
+
+  - platform: template
+    name: "Bateria 1 energia stracona"
+    disabled_by_default: false
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_charge_quantity)[1] * 0.0001f - id(module_discharge_quantity)[1] * 0.0001f ;  
+
+  - platform: template
+    name: "Bateria 1 energia strata"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    lambda: |-
+      float charge = id(module_charge_quantity)[1];
+      float discharge = id(module_discharge_quantity)[1];
+      if (charge <= 0.0f) {
+        return 0.0f;
+      }
+      return (charge - discharge) / charge * 100.0f; 
+
+  - platform: template
+    name: "Bateria 1 SOC 1"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_soc_1)[1] * 0.1f;  
+
+  - platform: template
+    name: "Bateria 1 SOH"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_soh)[1] * 0.1f;
+
+  - platform: template
+    name: "Bateria 1 SOC 2"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_soc_2)[1] * 0.1f;  
+
+  - platform: template
+    name: "Bateria 1 SOC UP"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      float val = id(module_soc_up)[1] * 0.1f;
+      if (val >= 1)
+        return val;
+
+
+#      MODUŁ 2
+  - platform: template
+    name: "Bateria 2 Adres"
+    disabled_by_default: false
+    accuracy_decimals: 0
+    lambda: |-
+      return id(module_adr)[2];
+
+  - platform: template
+    name: "Bateria 2 T1"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      if (id(detected_modules) < 2) return NAN; return id(module_T1)[2];
+
+  - platform: template
+    name: "Bateria 2 T2"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      if (id(detected_modules) < 2) return NAN; return id(module_T2)[2];
+
+  - platform: template
+    name: "Bateria 2 T3"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      if (id(detected_modules) < 2) return NAN; return id(module_T3)[2];
+
+
+  - platform: template
+    name: "Bateria 2 Tmax"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_Tmax)[2];
+
+  - platform: template
+    name: "Bateria 2 Tmin"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_Tmin)[2];
+
+ 
+
+
+  - platform: template
+    name: "Bateria 2 V01"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][1] * 0.001f;
+
+  - platform: template
+    name: "Bateria 2 V02"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][2] * 0.001f;
+
+  - platform: template
+    name: "Bateria 2 V03"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][3] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 V04"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][4] * 0.001f;    
+
+  - platform: template
+    name: "Bateria 2 V05"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][5] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 V06"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][6] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 V07"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][7] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 V08"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][8] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 V09"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][9] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 V10"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][10] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 V11"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][11] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 V12"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][12] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 V13"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][13] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 V14"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][14] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 V15"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][15] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 V16"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[2][16] * 0.001f;  
+
+
+  - platform: template
+    name: "Bateria 2 Vmin"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltage_min)[2] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 Vmax"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltage_max)[2] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 Vdif"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltage_max)[2] * 0.001f - id(cell_voltage_min)[2] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 Vbat"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_voltage)[2] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 In"
+    disabled_by_default: false
+    unit_of_measurement: "A"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_current)[2] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 2 pojemność ładowania"
+    disabled_by_default: false
+    unit_of_measurement: "Ah"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_charge_cap)[2] * 0.01f;  
+
+  - platform: template
+    name: "Bateria 2 pojemność rozładowania"
+    disabled_by_default: false
+    unit_of_measurement: "Ah"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_discharge_cap)[2] * 0.01f;  
+
+  - platform: template
+    name: "Bateria 2 energia ładowania"
+    disabled_by_default: false
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_charge_quantity)[2] * 0.0001f;  
+
+  - platform: template
+    name: "Bateria 2 energia rozładowania"
+    disabled_by_default: false
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_discharge_quantity)[2] * 0.0001f;  
+
+  - platform: template
+    name: "Bateria 2 energia stracona"
+    disabled_by_default: false
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_charge_quantity)[2] * 0.0001f - id(module_discharge_quantity)[2] * 0.0001f ;  
+
+
+  - platform: template
+    name: "Bateria 2 energia strata"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    lambda: |-
+      float charge = id(module_charge_quantity)[2];
+      float discharge = id(module_discharge_quantity)[2];
+      if (charge <= 0.0f) {
+        return 0.0f;
+      }
+      return (charge - discharge) / charge * 100.0f; 
+      
+  - platform: template
+    name: "Bateria 2 SOC 1"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_soc_1)[2] * 0.1f;  
+
+  - platform: template
+    name: "Bateria 2 SOH"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_soh)[2] * 0.1f;
+
+
+  - platform: template
+    name: "Bateria 2 SOC 2"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_soc_2)[2] * 0.1f;  
+
+  - platform: template
+    name: "Bateria 2 SOC UP"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      float val = id(module_soc_up)[2] * 0.1f;
+      if (val >= 1)
+        return val;
+      else
+        return NAN;  // ESPHome nie wyśle wartości do HA
+
+#      MODUŁ 3
+  - platform: template
+    name: "Bateria 3 Adres"
+    disabled_by_default: false
+    accuracy_decimals: 0
+    lambda: |-
+      return id(module_adr)[3];
+
+  - platform: template
+    name: "Bateria 3 T1"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      if (id(detected_modules) < 3) return NAN; return id(module_T1)[3];
+
+  - platform: template
+    name: "Bateria 3 T2"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      if (id(detected_modules) < 3) return NAN; return id(module_T2)[3];
+
+  - platform: template
+    name: "Bateria 3 T3"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      if (id(detected_modules) < 3) return NAN; return id(module_T3)[3];
+
+
+  - platform: template
+    name: "Bateria 3 Tmax"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_Tmax)[3];
+
+  - platform: template
+    name: "Bateria 3 Tmin"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_Tmin)[3];
+
+ 
+
+  - platform: template
+    name: "Bateria 3 V01"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][1] * 0.001f;
+
+  - platform: template
+    name: "Bateria 3 V02"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][2] * 0.001f;
+
+  - platform: template
+    name: "Bateria 3 V03"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][3] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 V04"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][4] * 0.001f;    
+
+  - platform: template
+    name: "Bateria 3 V05"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][5] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 V06"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][6] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 V07"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][7] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 V08"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][8] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 V09"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][9] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 V10"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][10] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 V11"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][11] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 V12"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][12] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 V13"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][13] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 V14"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][14] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 V15"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][15] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 V16"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[3][16] * 0.001f;  
+
+
+  - platform: template
+    name: "Bateria 3 Vmin"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltage_min)[3] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 Vmax"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltage_max)[3] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 Vdif"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltage_max)[3] * 0.001f - id(cell_voltage_min)[3] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 Vbat"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_voltage)[3] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 In"
+    disabled_by_default: false
+    unit_of_measurement: "A"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_current)[3] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 3 pojemność ładowania"
+    disabled_by_default: false
+    unit_of_measurement: "Ah"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_charge_cap)[3] * 0.01f;  
+
+  - platform: template
+    name: "Bateria 3 pojemność rozładowania"
+    disabled_by_default: false
+    unit_of_measurement: "Ah"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_discharge_cap)[3] * 0.01f;  
+
+  - platform: template
+    name: "Bateria 3 energia ładowania"
+    disabled_by_default: false
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_charge_quantity)[3] * 0.0001f;  
+
+  - platform: template
+    name: "Bateria 3 energia rozładowania"
+    disabled_by_default: false
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_discharge_quantity)[3] * 0.0001f; 
+
+  - platform: template
+    name: "Bateria 3 energia stracona"
+    disabled_by_default: false
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_charge_quantity)[3] * 0.0001f - id(module_discharge_quantity)[3] * 0.0001f ;  
+
+  - platform: template
+    name: "Bateria 3 energia strata"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    lambda: |-
+      float charge = id(module_charge_quantity)[3];
+      float discharge = id(module_discharge_quantity)[3];
+      if (charge <= 0.0f) {
+        return 0.0f;
+      }
+      return (charge - discharge) / charge * 100.0f; 
+
+  - platform: template
+    name: "Bateria 3 SOC 1"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_soc_1)[3] * 0.1f;  
+
+  - platform: template
+    name: "Bateria 3 SOH"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_soh)[3] * 0.1f;
+
+
+  - platform: template
+    name: "Bateria 3 SOC 2"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_soc_2)[3] * 0.1f;  
+
+  - platform: template
+    name: "Bateria 3 SOC UP"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      float val = id(module_soc_up)[3] * 0.1f;
+      if (val >= 1)
+        return val;
+      else
+        return NAN;  // ESPHome nie wyśle wartości do HA
+
+#      MODUŁ 4
+  - platform: template
+    name: "Bateria 4 Adres"
+    disabled_by_default: false
+    accuracy_decimals: 0
+    lambda: |-
+      return id(module_adr)[4];
+
+  - platform: template
+    name: "Bateria 4 T1"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      if (id(detected_modules) < 4) return NAN; return id(module_T1)[4];
+
+  - platform: template
+    name: "Bateria 4 T2"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      if (id(detected_modules) < 4) return NAN; return id(module_T2)[4];
+
+  - platform: template
+    name: "Bateria 4 T3"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      if (id(detected_modules) < 4) return NAN; return id(module_T3)[4];
+
+  - platform: template
+    name: "Bateria 4 Tmax"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_Tmax)[4];
+
+  - platform: template
+    name: "Bateria 4 Tmin"
+    disabled_by_default: false
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_Tmin)[4];
+
+  - platform: template
+    name: "Bateria 4 V01"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][1] * 0.001f;
+
+  - platform: template
+    name: "Bateria 4 V02"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][2] * 0.001f;
+
+  - platform: template
+    name: "Bateria 4 V03"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][3] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 V04"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][4] * 0.001f;    
+
+  - platform: template
+    name: "Bateria 4 V05"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][5] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 V06"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][6] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 V07"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][7] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 V08"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][8] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 V09"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][9] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 V10"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][10] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 V11"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][11] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 V12"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][12] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 V13"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][13] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 V14"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][14] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 V15"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][15] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 V16"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltages)[4][16] * 0.001f;  
+
+
+  - platform: template
+    name: "Bateria 4 Vmin"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltage_min)[4] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 Vmax"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltage_max)[4] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 Vdif"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(cell_voltage_max)[4] * 0.001f - id(cell_voltage_min)[4] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 Vbat"
+    disabled_by_default: false
+    unit_of_measurement: "V"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_voltage)[4] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 In"
+    disabled_by_default: false
+    unit_of_measurement: "A"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_current)[4] * 0.001f;  
+
+  - platform: template
+    name: "Bateria 4 pojemność ładowania"
+    disabled_by_default: false
+    unit_of_measurement: "Ah"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_charge_cap)[4] * 0.01f;  
+
+  - platform: template
+    name: "Bateria 4 pojemność rozładowania"
+    disabled_by_default: false
+    unit_of_measurement: "Ah"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_discharge_cap)[4] * 0.01f;  
+
+  - platform: template
+    name: "Bateria 4 energia ładowania"
+    disabled_by_default: false
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_charge_quantity)[4] * 0.0001f;  
+
+  - platform: template
+    name: "Bateria 4 energia rozładowania"
+    disabled_by_default: false
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_discharge_quantity)[4] * 0.0001f;  
+
+  - platform: template
+    name: "Bateria 4 energia stracona"
+    disabled_by_default: false
+    unit_of_measurement: "kWh"
+    accuracy_decimals: 3
+    lambda: |-
+      return id(module_charge_quantity)[4] * 0.0001f - id(module_discharge_quantity)[4] * 0.0001f ;  
+
+  - platform: template
+    name: "Bateria 4 energia strata"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    lambda: |-
+      float charge = id(module_charge_quantity)[4];
+      float discharge = id(module_discharge_quantity)[4];
+      if (charge <= 0.0f) {
+        return 0.0f;
+      }
+      return (charge - discharge) / charge * 100.0f; 
+
+
+  - platform: template
+    name: "Bateria 4 SOC 1"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_soc_1)[4] * 0.1f;  
+
+  - platform: template
+    name: "Bateria 4 SOH"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_soh)[4] * 0.1f;
+
+
+  - platform: template
+    name: "Bateria 4 SOC 2"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      return id(module_soc_2)[4] * 0.1f;  
+
+  - platform: template
+    name: "Bateria 4 SOC UP"
+    disabled_by_default: false
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    lambda: |-
+      float val = id(module_soc_up)[4] * 0.1f;
+      if (val >= 1)
+        return val;
+      else
+        return NAN; 
+
+text_sensor:
+
+  - platform: template
+    name: "Bateria 1 SN"
+    lambda: |-
+      return { id(module_sn)[1]};
+    update_interval: 15s
+ 
+  - platform: template
+    name: "Bateria 1 ID"
+    lambda: |-
+      char buf[32];
+      snprintf(buf, sizeof(buf), "%d", id(module_device_id)[1]);
+      return { buf };
+    update_interval: 15s
+
+  - platform: template
+    name: "Bateria 1 SW i HW"
+    lambda: |-
+        char buf[32];
+        snprintf(buf,sizeof(buf),"%d (%04X) / %d",id(module_sw)[1],id(module_sw)[1],id(module_hw)[1]);
+        return { buf };
+    update_interval: 15s
+
+
+  - platform: template
+    name: "Bateria 2 SN"
+    lambda: |-
+      return { id(module_sn)[2]};
+    update_interval: 15s
+ 
+  - platform: template
+    name: "Bateria 2 ID"
+    lambda: |-
+      char buf[32];
+      snprintf(buf, sizeof(buf), "%d", id(module_device_id)[2]);
+      return { buf };
+    update_interval: 15s
+
+  - platform: template
+    name: "Bateria 2 SW i HW"
+    lambda: |-
+        char buf[32];
+        snprintf(buf,sizeof(buf),"%d (%04X) / %d",id(module_sw)[2],id(module_sw)[2],id(module_hw)[2]);
+        return { buf };
+    update_interval: 15s
+
+
+
+  - platform: template
+    name: "Bateria 3 SN"
+    lambda: |-
+      return { id(module_sn)[3]};
+    update_interval: 15s
+ 
+  - platform: template
+    name: "Bateria 3 ID"
+    lambda: |-
+      char buf[32];
+      snprintf(buf, sizeof(buf), "%d", id(module_device_id)[3]);
+      return { buf };
+    update_interval: 15s
+
+  - platform: template
+    name: "Bateria 3 SW i HW"
+    lambda: |-
+        char buf[32];
+        snprintf(buf,sizeof(buf),"%d (%04X) / %d",id(module_sw)[3],id(module_sw)[3],id(module_hw)[3]);
+        return { buf };
+    update_interval: 15s
+
+
+
+  - platform: template
+    name: "Bateria 4 SN"
+    lambda: |-
+      return { id(module_sn)[4]};
+    update_interval: 15s
+ 
+  - platform: template
+    name: "Bateria 4 ID"
+    lambda: |-
+      char buf[32];
+      snprintf(buf, sizeof(buf), "%d", id(module_device_id)[4]);
+      return { buf };
+    update_interval: 15s
+
+  - platform: template
+    name: "Bateria 4 SW i HW"
+    lambda: |-
+        char buf[32];
+        snprintf(buf,sizeof(buf),"%d (%04X) / %d",id(module_sw)[4],id(module_sw)[4],id(module_hw)[4]);
+        return { buf };
+    update_interval: 15s
+   
+# --- Binary sensory ---
+binary_sensor:
+  - platform: gpio
+    name: "Przycisk"
+    icon: "mdi:radiobox-blank" 
+    pin:
+      number: GPIO0
+      mode: INPUT_PULLUP
+      inverted: true
+       
+spi:
+  id: McpSpi
+  clk_pin: GPIO12
+  mosi_pin: GPIO11
+  miso_pin: GPIO13
+
+
+canbus:
+
+  - platform: esp32_can # NIE DZIAŁA!
+    id: canB 
+    tx_pin: GPIO7
+    rx_pin: GPIO6
+    can_id: 2 
+    bit_rate: 250kbps
+    on_frame:
+      - can_id: 0
+        can_id_mask: 0x000
+        use_extended_id: true
+        then:
+          - lambda: |-
+              // Pobierz czas z HA jeśli dostępny
+              auto time = id(ha_time).now();
+              char time_str[32];
+              
+              if (time.is_valid()) {
+                sprintf(time_str, "%02d:%02d:%02d.%03d", time.hour, time.minute, time.second, (millis() % 1000));
+              } else {
+                sprintf(time_str, "%u", millis());
+              }
+              
+              char log_buffer[128];
+              int offset = 0;
+                
+              offset = snprintf(log_buffer, sizeof(log_buffer), "%s|0|0x%08X|%zu|", time_str, can_id, x.size());
+              
+              for (size_t i = 0; i < x.size(); i++) {
+                offset += snprintf(log_buffer + offset, sizeof(log_buffer) - offset, "%02X", x[i]);
+              }
+              
+              ESP_LOGI("CAN", "%s", log_buffer);
+
+                
+
+  - platform: mcp2515 # DZIAŁA
+    id: canA
+    spi_id: McpSpi
+    cs_pin: GPIO10
+    can_id: 1
+    clock: 16MHz
+    use_extended_id: true
+    bit_rate: 250kbps
+
+    on_frame:
+      - can_id: 0x18E1E3F1
+        use_extended_id: true
+        then:
+          - lambda: |-
+              int module_id = 1;
+              id(module_T1)[module_id] = (int)x[0];
+              id(module_T2)[module_id] = (int)x[1];
+              id(module_T3)[module_id] = (int)x[2];
+
+
+
+      - can_id: 0x18E1E3F2
+        use_extended_id: true
+        then:
+          - lambda: |-
+              int module_id = 2;
+              id(module_T1)[module_id] = (int)x[0];
+              id(module_T2)[module_id] = (int)x[1];
+              id(module_T3)[module_id] = (int)x[2];
+
+
+      - can_id: 0x18E1E3F3
+        use_extended_id: true
+        then:
+          - lambda: |-
+              int module_id = 3;
+              id(module_T1)[module_id] = (uint)x[0];
+              id(module_T2)[module_id] = (uint)x[1];
+              id(module_T3)[module_id] = (uint)x[2];
+
+    
+      - can_id: 0x18E1E3F4
+        use_extended_id: true
+        then:
+          - lambda: |-
+              int module_id = 4;
+              id(module_T1)[module_id] = (uint)x[0];
+              id(module_T2)[module_id] = (int)x[1];
+              id(module_T3)[module_id] = (uint)x[2];
+
+
+      - can_id: 0x18E1E2F1
+        use_extended_id: true
+        then:
+          - lambda: |-
+              int module_id = 1;
+              int local_var = (int)x[0];
+              switch (local_var) {
+                case 0: {
+                  id(cell_voltages)[module_id][1] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][2] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][3] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 3: {
+                  id(cell_voltages)[module_id][4] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][5] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][6] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 6: {
+                  id(cell_voltages)[module_id][7] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][8] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][9] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 9: {
+                  id(cell_voltages)[module_id][10] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][11] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][12] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }  
+                case 12: {
+                  id(cell_voltages)[module_id][13] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][14] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][15] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 15: {
+                  id(cell_voltages)[module_id][16] = (uint16_t)(x[1] | (x[2] << 8));
+                  break;
+
+                }
+              }
+
+
+      - can_id: 0x18E1E2F2
+        use_extended_id: true
+        then:
+          - lambda: |-
+              int module_id = 2;
+              int local_var = (int)x[0];
+              switch (local_var) {
+                case 0: {
+                  id(cell_voltages)[module_id][1] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][2] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][3] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 3: {
+                  id(cell_voltages)[module_id][4] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][5] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][6] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 6: {
+                  id(cell_voltages)[module_id][7] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][8] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][9] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 9: {
+                  id(cell_voltages)[module_id][10] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][11] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][12] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }  
+                case 12: {
+                  id(cell_voltages)[module_id][13] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][14] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][15] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 15: {
+                  id(cell_voltages)[module_id][16] = (uint16_t)(x[1] | (x[2] << 8));
+                  break;
+
+                }
+              }
+
+
+      - can_id: 0x18E1E2F3
+        use_extended_id: true
+        then:
+          - lambda: |-
+              int module_id = 3;
+              int local_var = (int)x[0];
+              switch (local_var) {
+                case 0: {
+                  id(cell_voltages)[module_id][1] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][2] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][3] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 3: {
+                  id(cell_voltages)[module_id][4] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][5] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][6] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 6: {
+                  id(cell_voltages)[module_id][7] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][8] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][9] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 9: {
+                  id(cell_voltages)[module_id][10] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][11] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][12] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }  
+                case 12: {
+                  id(cell_voltages)[module_id][13] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][14] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][15] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 15: {
+                  id(cell_voltages)[module_id][16] = (uint16_t)(x[1] | (x[2] << 8));
+                  break;
+
+                }
+              }
+
+      - can_id: 0x18E1E2F4
+        use_extended_id: true
+        then:
+          - lambda: |-
+              int module_id = 4;
+              int local_var = (int)x[0];
+              switch (local_var) {
+                case 0: {
+                  id(cell_voltages)[module_id][1] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][2] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][3] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 3: {
+                  id(cell_voltages)[module_id][4] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][5] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][6] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 6: {
+                  id(cell_voltages)[module_id][7] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][8] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][9] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 9: {
+                  id(cell_voltages)[module_id][10] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][11] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][12] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }  
+                case 12: {
+                  id(cell_voltages)[module_id][13] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(cell_voltages)[module_id][14] = (uint16_t)(x[3] | (x[4] << 8));
+                  id(cell_voltages)[module_id][15] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                }
+                case 15: {
+                  id(cell_voltages)[module_id][16] = (uint16_t)(x[1] | (x[2] << 8));
+                  break;
+
+                }
+              }
+
+
+
+
+      - can_id: 0x18E1E4F1
+        use_extended_id: true
+        then:
+          - lambda: |-
+              int module_id = 1;
+              int local_var = (int)x[0];
+              switch (local_var) {
+                case 0: {
+                  id(cell_voltage_max)[module_id] = (uint16_t)(x[2] | (x[3] << 8));
+                  id(cell_voltage_min)[module_id] = (uint16_t)(x[4] | (x[5] << 8));
+                  break;
+                 
+                }
+                case 1: {
+                  id(module_Tmax)[module_id] = (uint)(x[1]);
+                  id(module_Tmin)[module_id] = (uint)(x[2]);
+                  break;
+                }
+                case 2: {
+                  id(module_voltage)[module_id] = (int16_t)(x[3] | (x[4] << 8));
+                  break;
+                }                
+                case 3: {
+
+                  int32_t raw =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_current)[module_id] = (int32_t)raw;
+                  id(module_soc_up)[module_id] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                  
+                } 
+                case 4: {
+                  id(module_soc_1)[module_id] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(module_soc_2)[module_id] = (uint16_t)(x[3] | (x[4] << 8));
+                  break;
+                }
+                case 5: {
+                  uint32_t raw6 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_device_id)[module_id] = (uint32_t)raw6;
+                  id(module_adr)[module_id] = module_id;
+
+                  break;
+
+                } 
+                case 6: {
+
+                  uint32_t raw6 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_charge_cap)[module_id] = (uint32_t)raw6;
+                  break;
+                } 
+                case 7: {
+
+                  uint32_t raw7 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_discharge_cap)[module_id] = (uint32_t)raw7;
+                  break;
+                } 
+                case 8: {
+
+                  uint32_t raw8 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_charge_quantity)[module_id] = (uint32_t)raw8;
+                  break;
+                } 
+                case 9: {
+
+                  uint32_t raw9 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_discharge_quantity)[module_id] = (uint32_t)raw9;
+                  break;
+                } 
+                case 10: {
+                  id(module_sw)[module_id] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(module_hw)[module_id] = (uint16_t)(x[3] | (x[4] << 8));
+                  break;
+                } 
+                case 11: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][0] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][1] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][2] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][3] = (char)x[4];
+                  break;
+                } 
+                case 12: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][4] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][5] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][6] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][7] = (char)x[4];
+                  break;
+                } 
+                case 13: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][8] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][9] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][10] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][11] = (char)x[4];
+                  break;
+                } 
+                case 14: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][12] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][13] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][14] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][15] = (char)x[4];
+                  break;
+                } 
+                case 15: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][16] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][17] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][18] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][19] = (char)x[4];
+                  id(module_sn)[module_id][20] = '\0';
+                  break;
+                }
+                case 21: {
+                  id(module_soh)[module_id] = (uint16_t)(x[1] | (x[2] << 8));
+                  ESP_LOGD("CAN", "0x18E1E4F%d, %d, x[3]=%d, x[4]=%d", module_id, local_var, x[3], x[4]);
+                  break;
+                }
+              }
+
+
+      - can_id: 0x18E1E4F2
+        use_extended_id: true
+        then:
+          - lambda: |-
+              int module_id = 2;
+              int local_var = (int)x[0];
+              switch (local_var) {
+                case 0: {
+                  id(cell_voltage_max)[module_id] = (uint16_t)(x[2] | (x[3] << 8));
+                  id(cell_voltage_min)[module_id] = (uint16_t)(x[4] | (x[5] << 8));
+                  break;
+                 
+                }
+                case 1: {
+                  id(module_Tmax)[module_id] = (uint)(x[1]);
+                  id(module_Tmin)[module_id] = (uint)(x[2]);
+                  break;
+                }
+                case 2: {
+                  id(module_voltage)[module_id] = (int16_t)(x[3] | (x[4] << 8));
+                  break;
+                }                
+                case 3: {
+
+                  int32_t raw =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_current)[module_id] = (int32_t)raw;
+                  id(module_soc_up)[module_id] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                  
+                } 
+                case 4: {
+                  id(module_soc_1)[module_id] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(module_soc_2)[module_id] = (uint16_t)(x[3] | (x[4] << 8));
+                  break;
+                }
+                case 5: {
+                  uint32_t raw6 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_device_id)[module_id] = (uint32_t)raw6;
+                  id(module_adr)[module_id] = module_id;
+                  break;
+                } 
+                case 6: {
+
+                  uint32_t raw6 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_charge_cap)[module_id] = (uint32_t)raw6;
+                  break;
+                } 
+                case 7: {
+
+                  uint32_t raw7 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_discharge_cap)[module_id] = (uint32_t)raw7;
+                  break;
+                } 
+                case 8: {
+
+                  uint32_t raw8 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_charge_quantity)[module_id] = (uint32_t)raw8;
+                  break;
+                } 
+                case 9: {
+
+                  uint32_t raw9 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_discharge_quantity)[module_id] = (uint32_t)raw9;
+                  break;
+                } 
+                case 10: {
+                  id(module_sw)[module_id] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(module_hw)[module_id] = (uint16_t)(x[3] | (x[4] << 8));
+                  break;
+                } 
+                case 11: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][0] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][1] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][2] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][3] = (char)x[4];
+                  break;
+                } 
+                case 12: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][4] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][5] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][6] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][7] = (char)x[4];
+                  break;
+                } 
+                case 13: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][8] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][9] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][10] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][11] = (char)x[4];
+                  break;
+                } 
+                case 14: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][12] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][13] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][14] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][15] = (char)x[4];
+                  break;
+                } 
+                case 15: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][16] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][17] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][18] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][19] = (char)x[4];
+                  id(module_sn)[module_id][20] = '\0';
+                  break;
+                } 
+                case 21: {
+                  id(module_soh)[module_id] = (uint16_t)(x[1] | (x[2] << 8));
+                  ESP_LOGD("CAN", "0x18E1E4F%d, %d, x[3]=%d, x[4]=%d", module_id, local_var, x[3], x[4]);
+                  break;
+                }
+              }
+
+
+      - can_id: 0x18E1E4F3
+        use_extended_id: true
+        then:
+          - lambda: |-
+              int module_id = 3;
+              int local_var = (int)x[0];
+              switch (local_var) {
+                case 0: {
+                  id(cell_voltage_max)[module_id] = (uint16_t)(x[2] | (x[3] << 8));
+                  id(cell_voltage_min)[module_id] = (uint16_t)(x[4] | (x[5] << 8));
+                  break;
+                 
+                }
+                case 1: {
+                  id(module_Tmax)[module_id] = (uint)(x[1]);
+                  id(module_Tmin)[module_id] = (uint)(x[2]);
+                  break;
+                }
+                case 2: {
+                  id(module_voltage)[module_id] = (int16_t)(x[3] | (x[4] << 8));
+                  break;
+                }                
+                case 3: {
+
+                  int32_t raw =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_current)[module_id] = (int32_t)raw;
+                  id(module_soc_up)[module_id] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                  
+                } 
+                case 4: {
+                  id(module_soc_1)[module_id] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(module_soc_2)[module_id] = (uint16_t)(x[3] | (x[4] << 8));
+                  break;
+                }
+                case 5: {
+                  uint32_t raw6 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_device_id)[module_id] = (uint32_t)raw6;
+                  id(module_adr)[module_id] = module_id;
+                  break;
+                } 
+                case 6: {
+
+                  uint32_t raw6 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_charge_cap)[module_id] = (uint32_t)raw6;
+                  break;
+                } 
+                case 7: {
+
+                  uint32_t raw7 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_discharge_cap)[module_id] = (uint32_t)raw7;
+                  break;
+                } 
+                case 8: {
+
+                  uint32_t raw8 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_charge_quantity)[module_id] = (uint32_t)raw8;
+                  break;
+                } 
+                case 9: {
+
+                  uint32_t raw9 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_discharge_quantity)[module_id] = (uint32_t)raw9;
+                  break;
+                } 
+                case 10: {
+                  id(module_sw)[module_id] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(module_hw)[module_id] = (uint16_t)(x[3] | (x[4] << 8));
+                  break;
+                } 
+                case 11: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][0] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][1] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][2] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][3] = (char)x[4];
+                  break;
+                } 
+                case 12: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][4] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][5] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][6] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][7] = (char)x[4];
+                  break;
+                } 
+                case 13: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][8] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][9] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][10] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][11] = (char)x[4];
+                  break;
+                } 
+                case 14: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][12] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][13] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][14] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][15] = (char)x[4];
+                  break;
+                } 
+                case 15: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][16] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][17] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][18] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][19] = (char)x[4];
+                  id(module_sn)[module_id][20] = '\0';
+                  break;
+                }
+                case 21: {
+                  id(module_soh)[module_id] = (uint16_t)(x[1] | (x[2] << 8));
+                  ESP_LOGD("CAN", "0x18E1E4F%d, %d, x[3]=%d, x[4]=%d", module_id, local_var, x[3], x[4]);
+                  break;
+                }
+              }
+
+
+      - can_id: 0x18E1E4F4
+        use_extended_id: true
+        then:
+          - lambda: |-
+              int module_id = 4;
+              int local_var = (int)x[0];
+              switch (local_var) {
+                case 0: {
+                  id(cell_voltage_max)[module_id] = (uint16_t)(x[2] | (x[3] << 8));
+                  id(cell_voltage_min)[module_id] = (uint16_t)(x[4] | (x[5] << 8));
+                  break;
+                 
+                }
+                case 1: {
+                  id(module_Tmax)[module_id] = (uint)(x[1]);
+                  id(module_Tmin)[module_id] = (uint)(x[2]);
+                  break;
+                }
+                case 2: {
+                  id(module_voltage)[module_id] = (int16_t)(x[3] | (x[4] << 8));
+                  break;
+                }                
+                case 3: {
+
+                  int32_t raw =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_current)[module_id] = (int32_t)raw;
+                  id(module_soc_up)[module_id] = (uint16_t)(x[5] | (x[6] << 8));
+                  break;
+                  
+                } 
+                case 4: {
+                  id(module_soc_1)[module_id] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(module_soc_2)[module_id] = (uint16_t)(x[3] | (x[4] << 8));
+                  break;
+                }
+                case 5: {
+                  uint32_t raw6 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_device_id)[module_id] = (uint32_t)raw6;
+                  id(module_adr)[module_id] = module_id;
+                  break;
+                } 
+                case 6: {
+
+                  uint32_t raw6 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_charge_cap)[module_id] = (uint32_t)raw6;
+                  break;
+                } 
+                case 7: {
+
+                  uint32_t raw7 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_discharge_cap)[module_id] = (uint32_t)raw7;
+                  break;
+                } 
+                case 8: {
+
+                  uint32_t raw8 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_charge_quantity)[module_id] = (uint32_t)raw8;
+                  break;
+                } 
+                case 9: {
+
+                  uint32_t raw9 =
+                      ((uint32_t)x[1]) |
+                      ((uint32_t)x[2] << 8) |
+                      ((uint32_t)x[3] << 16) |
+                      ((uint32_t)x[4] << 24);
+
+                  id(module_discharge_quantity)[module_id] = (uint32_t)raw9;
+                  break;
+                } 
+                case 10: {
+                  id(module_sw)[module_id] = (uint16_t)(x[1] | (x[2] << 8));
+                  id(module_hw)[module_id] = (uint16_t)(x[3] | (x[4] << 8));
+                  break;
+                } 
+                case 11: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][0] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][1] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][2] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][3] = (char)x[4];
+                  break;
+                } 
+                case 12: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][4] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][5] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][6] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][7] = (char)x[4];
+                  break;
+                } 
+                case 13: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][8] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][9] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][10] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][11] = (char)x[4];
+                  break;
+                } 
+                case 14: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][12] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][13] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][14] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][15] = (char)x[4];
+                  break;
+                } 
+                case 15: {
+                  if ((uint)x[1] >= 48 && (uint)x[1] <= 122) id(module_sn)[module_id][16] = (char)x[1];
+                  if ((uint)x[2] >= 48 && (uint)x[2] <= 122) id(module_sn)[module_id][17] = (char)x[2];
+                  if ((uint)x[3] >= 48 && (uint)x[3] <= 122) id(module_sn)[module_id][18] = (char)x[3];
+                  if ((uint)x[4] >= 48 && (uint)x[4] <= 122) id(module_sn)[module_id][19] = (char)x[4];
+                  id(module_sn)[module_id][20] = '\0';
+                  break;
+                } 
+                case 21: {
+                  id(module_soh)[module_id] = (uint16_t)(x[1] | (x[2] << 8));
+                  ESP_LOGD("CAN", "0x18E1E4F%d, %d, x[3]=%d, x[4]=%d", module_id, local_var, x[3], x[4]);
+                  break;
+                }
+              }
+
+
+  
+
+
+
+
+    
+ 
