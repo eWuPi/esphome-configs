@@ -1,0 +1,131 @@
+substitutions:
+  devicename: eh-can-xiao
+  friendly_name: CAN
+  comment: CAN
+
+esphome:
+  name: ${devicename}
+  friendly_name: ${friendly_name}
+  comment: ${comment}
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+logger:
+  #level: VERBOSE
+  level: INFO
+  
+
+# ERROR	Red	Only errors are logged. Errors prevent the ESP from working correctly.
+# WARN	Yellow	Warnings and errors. Warnings are recoverable issues like invalid sensor readings.
+# INFO	Green	Errors, warnings and info messages are logged.
+# DEBUG (default)	Cyan	Everything up to debug. Includes sensor readings and status messages.
+# VERBOSE	Gray	Like debug, but includes additional messages usually deemed to be spam.
+# VERY_VERBOSE	White	All internal messages including data flowing through I²C, SPI and UART buses.
+
+
+api:
+  reboot_timeout: 3600s
+
+ota:
+  - platform: esphome
+
+web_server:
+  port: 80
+  version: 3
+  local: true
+
+wifi:
+  networks:
+  - ssid: !secret wifi_ssidMe
+    password: !secret wifi_passwordMe
+  - ssid: !secret wifi_ssid3
+    password: !secret wifi_password3
+  - ssid: !secret wifi_ssid
+    password: !secret wifi_password
+    
+  ap:
+    ssid: ${devicename} Fallback
+    password: !secret fallback_password
+
+# Czas z Home Assistant
+time:
+  - platform: homeassistant
+    id: ha_time
+    timezone: Europe/Warsaw  # lub twoja strefa czasowa  
+
+button:
+  - platform: safe_mode
+    name: "ESP restart, tryb bezpieczny"
+
+
+debug:
+  update_interval: 15s
+
+sensor:
+  - platform: debug
+    free:
+      name: "ESP Wolny RAM"
+    block:
+      name: "ESP Największy dostępny blok RAM"
+    loop_time:
+      name: "ESP Czas pętli"
+
+  - platform: internal_temperature
+    name: "ESP temperatura"
+    icon: "mdi:temperature-celsius"
+    id: esp_temp
+    update_interval: 30s
+
+     
+spi:
+  id: McpSpi
+  clk_pin: GPIO7
+  mosi_pin: GPIO9
+  miso_pin: GPIO8
+    
+canbus:
+  - platform: mcp2515
+    id: can
+    spi_id: McpSpi
+    cs_pin: GPIO44
+    can_id: 1
+    clock: 16MHz
+    use_extended_id: true
+    bit_rate: 250kbps
+    
+    on_frame:
+      - can_id: 0
+        can_id_mask: 0x000
+        use_extended_id: true
+      #   then:
+      #     - lambda: |-
+      #         // Tutaj zmienna 'can_id' automatycznie zawiera wartość 0x355
+      #         ESP_LOGD("moj_can", "Odebrano ramkę ID: 0x%03X", can_id);
+      #         if (x.size() > 0) {
+      #           ESP_LOGD("moj_can", "Pierwszy bajt danych: 0x%02X", x[0]);
+      #         }
+        then:
+          - lambda: |-
+              // Pobierz czas z HA jeśli dostępny
+              auto time = id(ha_time).now();
+              char time_str[32];
+              
+              if (time.is_valid()) {
+                sprintf(time_str, "%02d:%02d:%02d.%03d", time.hour, time.minute, time.second, (millis() % 1000));
+              } else {
+                sprintf(time_str, "%u", millis());
+              }
+              
+              char log_buffer[128];
+              int offset = 0;
+                
+              offset = snprintf(log_buffer, sizeof(log_buffer), "%s|0|0x%08X|%zu|", time_str, can_id, x.size());
+              
+              for (size_t i = 0; i < x.size(); i++) {
+                offset += snprintf(log_buffer + offset, sizeof(log_buffer) - offset, "%02X", x[i]);
+              }
+              
+              ESP_LOGI("CAN", "%s", log_buffer);
